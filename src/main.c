@@ -15,6 +15,7 @@ static const struct {
     { L"restart",   scm_restart,   TRUE  },
     { L"status",    scm_status,    FALSE },
     { L"usage",     usage_command, FALSE },
+    { L"heartbeat", heartbeat_command, FALSE },
 };
 
 static int usage(void)
@@ -27,6 +28,7 @@ static int usage(void)
         L"  stop           停止服務\n"
         L"  restart        重新啟動服務\n"
         L"  status         顯示版本、服務狀態、beep 開關與最後一次 heartbeat\n"
+        L"  heartbeat      顯示服務最後記錄的 heartbeat 與使用率\n"
         L"  usage          顯示目前 CPU、iGPU、dGPU、NPU 使用率（不需安裝服務）\n"
         L"  beep [on|off]  開啟或關閉 beep，立即生效；省略則顯示目前設定\n"
         L"  version        顯示版本\n"

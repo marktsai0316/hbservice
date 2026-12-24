@@ -227,10 +227,37 @@ static void format_local_time(ULONGLONG unix_time, wchar_t *buf, size_t cch)
     buf[cch - 1] = L'\0';
 }
 
+static void print_heartbeat_time(const Heartbeat *hb)
+{
+    ULONGLONG now = unix_now();
+    wchar_t time[32];
+    format_local_time(hb->unix_time, time, 32);
+    out(L"%ls（%I64u 秒前，第 %I64u 次）\n",
+        time, now > hb->unix_time ? now - hb->unix_time : 0, hb->count);
+}
+
+/* 顯示服務最後寫入 heartbeat.txt 的內容 */
+int heartbeat_command(void)
+{
+    Heartbeat hb;
+    if (!read_heartbeat(&hb)) {
+        out(L"沒有 heartbeat 紀錄，服務可能還沒執行過。\n");
+        return EXIT_FAILED;
+    }
+    out(L"時間：");
+    print_heartbeat_time(&hb);
+    out(L"PID：%lu\n", hb.pid);
+    if (hb.has_usage)
+        usage_print(&hb.usage);
+    else
+        out(L"沒有使用率資料（可能已在設定檔關閉）\n");
+    return EXIT_OK;
+}
+
 int scm_status(void)
 {
     SERVICE_STATUS_PROCESS s;
-    ULONGLONG when, count;
+    Heartbeat hb;
     SC_HANDLE svc;
 
     out(L"版本：%ls\n", VERSION_TEXT);
@@ -251,14 +278,10 @@ int scm_status(void)
     if (s.dwProcessId)
         out(L"PID：%lu\n", s.dwProcessId);
     out(L"beep：%ls\n", beep_is_enabled() ? L"開啟" : L"關閉");
-    if (read_heartbeat(&when, &count)) {
-        ULONGLONG now = unix_now();
-        wchar_t time[32];
-        format_local_time(when, time, 32);
-        out(L"最後一次 heartbeat：%ls（%I64u 秒前，第 %I64u 次）\n",
-            time, now > when ? now - when : 0, count);
-    } else {
-        out(L"最後一次 heartbeat：沒有紀錄\n");
-    }
+    out(L"最後一次 heartbeat：");
+    if (read_heartbeat(&hb))
+        print_heartbeat_time(&hb);
+    else
+        out(L"沒有紀錄\n");
     return s.dwCurrentState == SERVICE_RUNNING ? EXIT_OK : EXIT_NOT_RUNNING;
 }

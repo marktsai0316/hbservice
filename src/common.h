@@ -81,7 +81,15 @@ BOOL beep_set_enabled(BOOL on);
 BOOL prepare_data_dir(void);
 BOOL data_path(wchar_t *buf, size_t cch, const wchar_t *file);
 BOOL write_heartbeat(ULONGLONG count, const Usage *u); /* u 可為 NULL */
-BOOL read_heartbeat(ULONGLONG *unix_time, ULONGLONG *count);
+
+typedef struct {
+    ULONGLONG unix_time, count;
+    DWORD     pid;
+    BOOL      has_usage;    /* FALSE 代表服務沒有取得使用率 */
+    Usage     usage;
+} Heartbeat;
+
+BOOL read_heartbeat(Heartbeat *hb);
 ULONGLONG unix_now(void);
 
 /* tone.c */
@@ -117,5 +125,6 @@ int scm_start(void);
 int scm_stop(void);
 int scm_restart(void);
 int scm_status(void);
+int heartbeat_command(void);
 
 #endif

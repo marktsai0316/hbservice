@@ -38,7 +38,8 @@ gmake CROSS=
 | `uninstall` | 停止並移除服務 | 是 |
 | `start` / `stop` / `restart` | 控制服務，等狀態確實改變才結束 | 是 |
 | `status` | 顯示版本、狀態、PID、beep 開關、最後一次 heartbeat | 否 |
-| `usage` | 顯示目前的 CPU、iGPU、dGPU、NPU 使用率 | 否 |
+| `heartbeat` | 顯示服務最後記錄的 heartbeat 與使用率（`heartbeat.txt`） | 否 |
+| `usage` | 當場取樣 1 秒，顯示目前的 CPU、iGPU、dGPU、NPU 使用率 | 否 |
 | `beep [on\|off]` | 開啟或關閉 beep，立即生效；省略則顯示目前設定 | 設定檔不可寫入時才需要 |
 | `version` | 顯示版本 | 否 |
 | `log [筆數]` | 顯示最近的 log，預設 20 筆 | 否 |
@@ -52,7 +53,7 @@ gmake CROSS=
 `status` 的輸出範例：
 
 ```
-版本：1.1.0
+版本：1.2.0
 狀態：執行中
 PID：1234
 beep：開啟
@@ -121,6 +122,19 @@ igpu0_name=Intel(R) UHD Graphics 630
 ```
 
 同類裝置有多個時依序編號（`dgpu0`、`dgpu1`）。值留空代表沒有資料；沒有該裝置就沒有該行。
+
+`heartbeat.txt` 只保留最後一次的數值，可以用 `heartbeat` 指令查看：
+
+```
+時間：2026-12-24 11:46:50（0 秒前，第 199 次）
+PID：1234
+  CPU    12.3%  Intel(R) Core(TM) i7-9700K CPU @ 3.60GHz
+  iGPU    4.5%  Intel(R) UHD Graphics 630
+  dGPU  未偵測到
+  NPU   未偵測到
+```
+
+服務停止後，這裡會停在最後一次的數值。要看現在的使用率請用 `usage`，它不需要服務執行。
 
 ## 版本與 SBOM
 

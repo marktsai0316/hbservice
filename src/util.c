@@ -5,6 +5,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <wchar.h>
 
 #define LOG_MAX_BYTES (1024 * 1024)
@@ -329,14 +330,50 @@ BOOL write_heartbeat(ULONGLONG count, const Usage *u)
     return ok && MoveFileExW(tmp, path, MOVEFILE_REPLACE_EXISTING);
 }
 
-BOOL read_heartbeat(ULONGLONG *unix_time, ULONGLONG *count)
+/* 解析一行 key=value，格式見 append_usage */
+static void parse_usage_line(Heartbeat *hb, const char *key, const char *value)
+{
+    static const char *prefixes[] = { "igpu", "dgpu", "npu" };
+    Usage *u = &hb->usage;
+    int kind;
+
+    if (strcmp(key, "cpu_percent") == 0) {
+        hb->has_usage = u->devices_ok = TRUE;
+        u->cpu_ok = *value != '\0';
+        u->cpu = strtod(value, NULL);
+        return;
+    }
+    if (strcmp(key, "cpu_name") == 0) {
+        MultiByteToWideChar(CP_UTF8, 0, value, -1, u->cpu_name, USAGE_NAME_LEN);
+        return;
+    }
+    for (kind = DEVICE_IGPU; kind <= DEVICE_NPU; kind++) {
+        size_t n = strlen(prefixes[kind]);
+        const char *field;
+        if (strncmp(key, prefixes[kind], n) != 0 || (field = strchr(key, '_')) == NULL)
+            continue;
+        if (strcmp(field, "_percent") == 0 && u->count < USAGE_MAX_DEVICES) {
+            UsageDevice *d = &u->devices[u->count++];
+            d->kind = (DeviceKind)kind;
+            d->ok = *value != '\0';
+            d->percent = strtod(value, NULL);
+        } else if (strcmp(field, "_name") == 0 && u->count > 0) {
+            /* 名稱緊接在同一個裝置的使用率之後 */
+            MultiByteToWideChar(CP_UTF8, 0, value, -1, u->devices[u->count - 1].name, USAGE_NAME_LEN);
+        }
+        return;
+    }
+}
+
+BOOL read_heartbeat(Heartbeat *hb)
 {
     wchar_t path[PATH_LEN];
-    char text[128];     /* 只需要開頭的時間與次數 */
+    char text[8192], *line, *value;
     DWORD got = 0;
     HANDLE h;
     BOOL ok;
 
+    ZeroMemory(hb, sizeof *hb);
     if (!data_path(path, PATH_LEN, L"heartbeat.txt"))
         return FALSE;
     h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -346,5 +383,13 @@ BOOL read_heartbeat(ULONGLONG *unix_time, ULONGLONG *count)
     ok = ReadFile(h, text, sizeof text - 1, &got, NULL);
     CloseHandle(h);
     text[ok ? got : 0] = '\0';
-    return sscanf(text, "unix_time=%I64u count=%I64u", unix_time, count) == 2;
+    if (sscanf(text, "unix_time=%I64u count=%I64u pid=%lu", &hb->unix_time, &hb->count, &hb->pid) != 3)
+        return FALSE;
+    for (line = strtok(text, "\r\n"); line; line = strtok(NULL, "\r\n")) {
+        if ((value = strchr(line, '=')) == NULL)
+            continue;
+        *value++ = '\0';
+        parse_usage_line(hb, line, value);
+    }
+    return TRUE;
 }
