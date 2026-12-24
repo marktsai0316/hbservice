@@ -187,6 +187,8 @@ int wmain(int argc, wchar_t **argv)
         return service_main_entry();
     if (wcscmp(argv[1], L"beeper") == 0)
         return beeper_main(argc, argv);
+    if (wcscmp(argv[1], L"osd") == 0)
+        return osd_main();
 
     if (wcscmp(argv[1], L"console") == 0) {
         unsigned long seconds = 0;

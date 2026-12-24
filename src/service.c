@@ -66,6 +66,8 @@ static DWORD WINAPI control_handler(DWORD control, DWORD type, void *data, void 
         return NO_ERROR;
     case SERVICE_CONTROL_SESSIONCHANGE:
         log_session_event(type, data);
+        if (type == WTS_SESSION_UNLOCK && data)
+            osd_show(((const WTSSESSION_NOTIFICATION *)data)->dwSessionId);
         return NO_ERROR;
     case SERVICE_CONTROL_POWEREVENT:
         if (type == PBT_APMSUSPEND)

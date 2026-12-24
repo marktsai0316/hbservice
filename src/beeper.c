@@ -4,7 +4,6 @@
 #include <sddl.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <userenv.h>
 #include <wchar.h>
 #include <wtsapi32.h>
 
@@ -45,42 +44,20 @@ static HANDLE create_beat_event(wchar_t *name, size_t cch)
 
 static BOOL launch(Beeper *b, HANDLE token, const Config *cfg)
 {
-    wchar_t exe[PATH_LEN], name[128], cmd[PATH_LEN + 256];
-    wchar_t desktop[] = L"winsta0\\default";
-    STARTUPINFOW si;
-    PROCESS_INFORMATION pi;
-    void *env = NULL;
-    DWORD err;
-    BOOL ok;
+    wchar_t name[128], args[256];
 
-    if (!get_exe_path(exe, PATH_LEN))
-        return FALSE;
     b->beat = create_beat_event(name, 128);
     if (b->beat == NULL)
         return FALSE;
-
-    _snwprintf(cmd, PATH_LEN + 255, L"\"%ls\" beeper %ls %lu %lu %lu", exe, name,
+    _snwprintf(args, 255, L"beeper %ls %lu %lu %lu", name,
                cfg->beep_freq, cfg->beep_ms, cfg->interval_ms * 3 + 2000);
-    cmd[PATH_LEN + 255] = L'\0';
-
-    ZeroMemory(&si, sizeof si);
-    si.cb = sizeof si;
-    si.lpDesktop = desktop;
-    if (!CreateEnvironmentBlock(&env, token, FALSE))
-        env = NULL;
-    ok = CreateProcessAsUserW(token, exe, cmd, NULL, NULL, FALSE,
-                              CREATE_NO_WINDOW | (env ? CREATE_UNICODE_ENVIRONMENT : 0),
-                              env, NULL, &si, &pi);
-    err = GetLastError();
-    if (env)
-        DestroyEnvironmentBlock(env);
-    if (!ok) {
+    args[255] = L'\0';
+    if (!spawn_as_user(token, args, &b->process)) {
+        DWORD err = GetLastError();
         close_handles(b);
         SetLastError(err);
         return FALSE;
     }
-    CloseHandle(pi.hThread);
-    b->process = pi.hProcess;
     return TRUE;
 }
 

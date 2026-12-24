@@ -100,6 +100,13 @@ void tone_pump(Tone *t);
 void tone_beat(Tone *t);
 void tone_destroy(Tone *t);
 
+/* session.c */
+BOOL spawn_as_user(HANDLE token, const wchar_t *args, HANDLE *process);
+
+/* osd.c */
+void osd_show(DWORD session);
+int  osd_main(void);
+
 /* beeper.c */
 typedef struct {
     HANDLE    process;

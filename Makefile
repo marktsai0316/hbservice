@@ -8,7 +8,7 @@ WINDRES := $(CROSS)windres
 CFLAGS  ?= -O2
 CFLAGS  += -std=gnu11 -Wall -Wextra -municode -I$(BUILD)
 LDFLAGS += -municode -static -s
-LDLIBS  := -ladvapi32 -lshell32 -luserenv -lwtsapi32 -lwinmm -lpdh -ldxgi -ldxguid -lm
+LDLIBS  := -ladvapi32 -lshell32 -luserenv -lwtsapi32 -lgdi32 -lwinmm -lpdh -ldxgi -ldxguid -lm
 
 VERSION := $(shell tr -d '\r\n' < VERSION)
 ifeq ($(shell echo '$(VERSION)' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$$'),)
