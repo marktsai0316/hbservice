@@ -35,7 +35,8 @@ static int usage(void)
         L"  version        顯示版本\n"
         L"  log [筆數]     顯示最近的 log，預設 20 筆\n"
         L"  sbom [json]    顯示程式包含的元件；json 輸出完整的 CycloneDX SBOM\n"
-        L"  console [秒數] 不安裝服務，直接執行；省略秒數則執行到按下 Ctrl+C\n\n"
+        L"  console [秒數] 不安裝服務，直接執行；省略秒數則執行到按下 Ctrl+C\n"
+        L"  mcp            MCP server，由 AI 工具啟動，用來操作 hbservice\n\n"
         L"  --no-elevate   權限不足時直接傳回錯誤，不顯示 UAC 視窗\n\n"
         L"結束代碼：0 成功、1 失敗、2 用法錯誤、3 服務未執行、5 權限不足\n");
     return EXIT_USAGE;
@@ -227,6 +228,8 @@ int wmain(int argc, wchar_t **argv)
         return sbom_command(argc == 3 ? argv[2] : NULL);
     if (argc != 2)
         return usage();
+    if (wcscmp(argv[1], L"mcp") == 0)
+        return mcp_main();
     if (wcscmp(argv[1], L"version") == 0 || wcscmp(argv[1], L"--version") == 0) {
         out(L"hbservice %ls\n", VERSION_TEXT);
         return EXIT_OK;

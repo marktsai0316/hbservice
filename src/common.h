@@ -136,9 +136,28 @@ int  osd_usage_main(int argc, wchar_t **argv);
 void beep_loop(HANDLE beat, HANDLE stop, DWORD freq, DWORD ms, DWORD timeout_ms);
 int  beeper_main(int argc, wchar_t **argv);
 
+/* power.c */
+void power_suspend(void);
+void power_resume(void);
+
 /* service.c */
 int service_main_entry(void);
 int console_main(DWORD seconds);
+
+/* json.c：指向原文中的一個值，json_parse 成功後才能使用其他函式 */
+typedef struct {
+    const char *p;
+    size_t      n;
+} Json;
+
+BOOL json_parse(const char *text, size_t len, Json *v);
+BOOL json_get(Json object, const char *key, Json *v);
+BOOL json_string(Json v, char *buf, size_t cch);    /* 放不下時傳回 FALSE */
+BOOL json_bool(Json v, BOOL *value);
+BOOL json_integer(Json v, long lo, long hi, long *value);
+
+/* mcp.c */
+int mcp_main(void);
 
 /* scm.c */
 int scm_install(void);

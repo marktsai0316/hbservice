@@ -47,6 +47,7 @@ gmake CROSS=
 | `log [筆數]` | 顯示最近的 log，預設 20 筆 | 否 |
 | `sbom [json]` | 顯示程式包含的元件；`json` 輸出完整 SBOM | 否 |
 | `console [秒數]` | 不安裝服務，直接在命令列執行，用於[除錯和試用](#console-模式) | 否 |
+| `mcp` | MCP server，由 [AI 工具](#mcp-server)啟動，不能手動操作 | 否 |
 
 需要管理員的指令會自動顯示 UAC 視窗。腳本中請加 `--no-elevate`，權限不足時直接傳回代碼 5。
 
@@ -55,7 +56,7 @@ gmake CROSS=
 `status` 的輸出範例：
 
 ```
-版本：1.4.0
+版本：1.5.0
 狀態：執行中
 PID：1234
 beep：開啟
@@ -86,6 +87,43 @@ osd：開啟
 | 使用率 OSD、解除鎖定的提示 | 不顯示 | 顯示 |
 
 兩者使用同一份 `hbservice.ini`。同時執行時會各自發聲。
+
+## MCP server
+
+`hbservice.exe mcp` 讓支援 [MCP](https://modelcontextprotocol.io/) 的 AI 工具查詢和操作 hbservice，不需要安裝其他程式。
+在 AI 工具的 MCP 設定中加入（路徑換成 exe 實際的位置）：
+
+```json
+{
+  "mcpServers": {
+    "hbservice": {
+      "command": "C:\\Program Files\\hbservice\\hbservice.exe",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Claude Code 可以用指令加入：
+
+```powershell
+claude mcp add hbservice -- "C:\Program Files\hbservice\hbservice.exe" mcp
+```
+
+| 工具 | 功能 | UAC |
+|---|---|---|
+| `status`、`heartbeat`、`usage` | 與同名指令相同 | 否 |
+| `log` | 最近的 log，`lines` 為 1 到 1000，預設 20 | 否 |
+| `set_beep`、`set_osd` | 以 `enabled` 開啟或關閉 | 設定檔不可寫入時才需要 |
+| `start`、`stop`、`restart` | 控制服務，並附上執行後的狀態 | 是 |
+
+- 程式以 AI 工具的權限執行。需要管理員的動作每次都會顯示 UAC 視窗，由使用者確認。
+  如果 AI 工具本身以管理員身分執行，就不會再詢問。
+- 不提供 `install` 和 `uninstall`，請自行在命令列執行。
+- log 含有登入、鎖定螢幕等時間，查詢結果會交給 AI 工具，並可能傳送到它的服務供應商。
+- 只支援 stdio，不會開啟網路連線。支援的 MCP 版本：2026-07-28、2025-11-25、2025-06-18、2024-11-05。
+- 要求依序處理。等待 UAC 時，後面的要求要等它結束；超過 200 秒會回報逾時。
+- AI 工具連線期間會鎖住 exe。更新程式前，除了停止服務，也要先中斷 MCP 連線。
 
 ## 設定
 
@@ -268,9 +306,12 @@ Select-String -Path $env:ProgramData\hbservice\hbservice.log -Encoding utf8 -Pat
 | OSD | `osd 已開啟`、`osd 已關閉`、`已在 session N 啟動使用率 OSD` |
 | 使用者 | `使用者登入`、`使用者登出`、`鎖定螢幕`、`解除鎖定`、`切換到本機畫面`、`離開本機畫面` |
 | 遠端桌面 | `遠端桌面連線`、`遠端桌面中斷` |
-| 系統 | `系統進入睡眠`、`系統喚醒`、`系統關機` |
+| 系統 | `系統進入睡眠`、`系統喚醒（類型）`、`系統關機` |
 | 錯誤 | `無法…`、`部分使用率無法取得`、`設定 … 超出範圍`、`…已結束（登出或異常），稍後重試` |
 
+- 喚醒的類型有 `S1 睡眠`、`S2 睡眠`、`S3 睡眠`、`S4 休眠` 和 `快速啟動`，取自 Windows 系統事件紀錄
+  （Kernel-Power 事件 42）。進入睡眠時還無法確定類型，所以寫在喚醒那一行；讀不到時顯示 `無法判斷類型`。
+- `快速啟動` 代表上次按了「關機」，但 Windows 只是讓系統核心休眠。
 - `session N` 是 Windows 的登入工作階段編號。只記編號，不記使用者名稱。heartbeat 和使用率不寫入 log，請看 `heartbeat.txt`。
 - 超過 1 MB 時，舊內容會移到 `hbservice.log.1`，只保留一份。
 - `console` 模式的訊息只顯示在畫面上，不寫入這個檔案。

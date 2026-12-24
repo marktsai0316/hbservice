@@ -72,9 +72,9 @@ static DWORD WINAPI control_handler(DWORD control, DWORD type, void *data, void 
         return NO_ERROR;
     case SERVICE_CONTROL_POWEREVENT:
         if (type == PBT_APMSUSPEND)
-            log_msg(L"系統進入睡眠");
+            power_suspend();
         else if (type == PBT_APMRESUMEAUTOMATIC)    /* 每次喚醒都會收到 */
-            log_msg(L"系統喚醒");
+            power_resume();
         return NO_ERROR;
     case SERVICE_CONTROL_INTERROGATE:
         return NO_ERROR;
