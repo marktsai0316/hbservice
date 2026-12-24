@@ -27,7 +27,8 @@ static void report(DWORD state, DWORD exit_code)
     s.dwCurrentState = state;
     s.dwWin32ExitCode = exit_code;
     if (state == SERVICE_RUNNING)
-        s.dwControlsAccepted = SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN;
+        s.dwControlsAccepted = SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN |
+                               SERVICE_ACCEPT_SESSIONCHANGE | SERVICE_ACCEPT_POWEREVENT;
     if (state == SERVICE_START_PENDING || state == SERVICE_STOP_PENDING) {
         s.dwCheckPoint = ++checkpoint;
         s.dwWaitHint = 5000;
@@ -35,14 +36,42 @@ static void report(DWORD state, DWORD exit_code)
     SetServiceStatus(g_status_handle, &s);
 }
 
+static void log_session_event(DWORD type, const WTSSESSION_NOTIFICATION *n)
+{
+    static const struct { DWORD type; const wchar_t *text; } EVENTS[] = {
+        { WTS_SESSION_LOGON,      L"使用者登入" },
+        { WTS_SESSION_LOGOFF,     L"使用者登出" },
+        { WTS_SESSION_LOCK,       L"鎖定螢幕" },
+        { WTS_SESSION_UNLOCK,     L"解除鎖定" },
+        { WTS_CONSOLE_CONNECT,    L"切換到本機畫面" },
+        { WTS_CONSOLE_DISCONNECT, L"離開本機畫面" },
+        { WTS_REMOTE_CONNECT,     L"遠端桌面連線" },
+        { WTS_REMOTE_DISCONNECT,  L"遠端桌面中斷" },
+    };
+    size_t i;
+    for (i = 0; n && i < sizeof EVENTS / sizeof EVENTS[0]; i++)
+        if (EVENTS[i].type == type)
+            log_msg(L"%ls（session %lu）", EVENTS[i].text, n->dwSessionId);
+}
+
 static DWORD WINAPI control_handler(DWORD control, DWORD type, void *data, void *context)
 {
-    (void)type; (void)data; (void)context;
+    (void)context;
     switch (control) {
     case SERVICE_CONTROL_STOP:
     case SERVICE_CONTROL_SHUTDOWN:
         report(SERVICE_STOP_PENDING, NO_ERROR);
+        log_msg(control == SERVICE_CONTROL_STOP ? L"收到停止要求" : L"系統關機");
         SetEvent(g_stop);
+        return NO_ERROR;
+    case SERVICE_CONTROL_SESSIONCHANGE:
+        log_session_event(type, data);
+        return NO_ERROR;
+    case SERVICE_CONTROL_POWEREVENT:
+        if (type == PBT_APMSUSPEND)
+            log_msg(L"系統進入睡眠");
+        else if (type == PBT_APMRESUMEAUTOMATIC)    /* 每次喚醒都會收到 */
+            log_msg(L"系統喚醒");
         return NO_ERROR;
     case SERVICE_CONTROL_INTERROGATE:
         return NO_ERROR;
@@ -67,7 +96,7 @@ static DWORD run_service(void)
 
     if (cfg.usage_enabled)
         usage_start();
-    log_msg(L"服務啟動，PID %lu，間隔 %lu ms", GetCurrentProcessId(), cfg.interval_ms);
+    log_msg(L"服務啟動，版本 %ls，PID %lu，間隔 %lu ms", VERSION_TEXT, GetCurrentProcessId(), cfg.interval_ms);
     report(SERVICE_RUNNING, NO_ERROR);
 
     waits[0] = g_stop;      /* 排第一，停止要求優先處理 */

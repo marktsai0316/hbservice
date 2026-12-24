@@ -11,7 +11,17 @@ sudo apt install make gcc-mingw-w64-x86-64
 make
 ```
 
-產出 `build/hbservice.exe` 和 `build/hbservice.ini`，不需要其他 DLL。
+產出 `build/hbservice.exe` 和 `build/hbservice.ini`，不需要其他 DLL；
+另外會產生 SBOM `build/hbservice.cdx.json`。
+
+在 Windows 上用 MinGW-w64 編譯（需要 `sh`、`sed` 等工具，例如在 Git Bash 執行）：
+
+```bash
+gmake CROSS=
+```
+
+服務執行中會鎖住 exe。要更新 `build` 裡正在使用的程式，請先 `stop`，編譯後再 `start`。
+`make clean` 會保留 `build/hbservice.ini`。
 
 ## 安裝
 
@@ -27,14 +37,63 @@ make
 | `install` | 安裝服務，開機自動啟動，異常結束後自動重啟 | 是 |
 | `uninstall` | 停止並移除服務 | 是 |
 | `start` / `stop` / `restart` | 控制服務，等狀態確實改變才結束 | 是 |
-| `status` | 顯示狀態、PID、beep 開關、最後一次 heartbeat | 否 |
+| `status` | 顯示版本、狀態、PID、beep 開關、最後一次 heartbeat | 否 |
 | `usage` | 顯示目前的 CPU、iGPU、dGPU、NPU 使用率 | 否 |
 | `beep [on\|off]` | 開啟或關閉 beep，立即生效；省略則顯示目前設定 | 設定檔不可寫入時才需要 |
-| `console [秒數]` | 不安裝，直接執行 | 否 |
+| `version` | 顯示版本 | 否 |
+| `log [筆數]` | 顯示最近的 log，預設 20 筆 | 否 |
+| `sbom [json]` | 顯示程式包含的元件；`json` 輸出完整 SBOM | 否 |
+| `console [秒數]` | 不安裝服務，直接在命令列執行，用於[除錯和試用](#console-模式) | 否 |
 
 需要管理員的指令會自動顯示 UAC 視窗。腳本中請加 `--no-elevate`，權限不足時直接傳回代碼 5。
 
 結束代碼：0 成功、1 失敗、2 用法錯誤、3 服務未執行、5 權限不足。
+
+`status` 的輸出範例：
+
+```
+版本：1.1.0
+狀態：執行中
+PID：1234
+beep：開啟
+最後一次 heartbeat：2026-12-24 11:46:50（0 秒前，第 199 次）
+```
+
+版本是所執行的 exe 的版本；服務本身的版本會在啟動時寫入 log。
+
+## console 模式
+
+不安裝服務，直接在命令列執行 heartbeat、beep 和使用率，結果即時顯示在畫面上：
+
+```powershell
+.\hbservice.exe console      # 按 Ctrl+C 結束
+.\hbservice.exe console 10   # 執行 10 秒
+```
+
+適合在修改程式或設定後先確認結果，或在別台電腦試跑（例如確認有沒有抓到 dGPU、NPU）。
+
+| | `console` | 服務 |
+|---|---|---|
+| 管理員權限 | 不需要 | 安裝、啟動、停止時需要 |
+| 執行期間 | 按 Ctrl+C 或關閉視窗就結束 | 在背景執行，開機自動啟動 |
+| 輸出 | 畫面 | `hbservice.log` 和 `heartbeat.txt` |
+| 發聲 | 自己發聲 | 在登入者的 session 啟動發聲程式 |
+| 登入、鎖定、睡眠等事件 | 不記錄 | 記錄 |
+
+兩者使用同一份 `hbservice.ini`。同時執行時會各自發聲。
+
+## 設定
+
+設定檔 `hbservice.ini` 與 exe 放在同一個資料夾。除了 `[beep]` 的 `enabled` 會立即生效，
+其他項目要 `restart` 才會套用。
+
+| 區段 | 項目 | 預設 | 說明 |
+|---|---|---|---|
+| `[heartbeat]` | `interval_ms` | 1000 | 間隔，200 到 3600000 毫秒 |
+| `[beep]` | `enabled` | 1 | 1 開啟、0 關閉，也可以用 `beep on` / `beep off` 切換 |
+| `[beep]` | `frequency_hz` | 800 | 頻率，37 到 32767 Hz |
+| `[beep]` | `duration_ms` | 100 | 長度，10 到 5000 毫秒，最長為間隔的一半 |
+| `[usage]` | `enabled` | 1 | 是否取得使用率 |
 
 ## 運作方式
 
@@ -44,13 +103,15 @@ make
 - 聲音用 waveOut 播放，兩聲之間持續播放靜音，間隔才會準確。Windows 的 `Beep()` 實測會
   延遲約 0.6 秒，且聲音不完整。持續播放可能會讓電腦不會自動進入睡眠。
 - 沒有人在本機登入時沒有聲音，heartbeat 照常執行。不支援遠端桌面的 session。
+- 已知問題：剛開始發聲時音訊裝置需要時間啟動，前兩聲可能靠得很近，之後恢復正常。
 
 ## 使用率
 
 - 來源是 Windows 效能計數器，算法比照工作管理員：GPU / NPU 取最忙的引擎。
 - iGPU、dGPU、NPU 由 DXGI 與 DXCore 的硬體屬性區分。GPU / NPU 需要 Windows 10 2004 以上，
   NPU 還需要驅動程式與 Windows 版本提供計數器。較舊的系統只有 CPU。
-- 每秒在獨立執行緒取樣，寫入 `heartbeat.txt`：
+- dGPU 和 NPU 尚未在實際硬體上驗證。
+- 每秒在獨立執行緒取樣一次，數值是前 1 秒的平均，每次 heartbeat 寫入 `heartbeat.txt`：
 
 ```
 cpu_percent=12.3
@@ -61,9 +122,123 @@ igpu0_name=Intel(R) UHD Graphics 630
 
 同類裝置有多個時依序編號（`dgpu0`、`dgpu1`）。值留空代表沒有資料；沒有該裝置就沒有該行。
 
+## 版本與 SBOM
+
+- 版本只寫在 `VERSION`（`x.y.z`），編譯時會帶入程式、Windows 檔案內容和 SBOM。
+  發行時請建立對應的 git tag，例如 `v1.1.0`。
+- SBOM（軟體物料清單）列出程式包含和使用的元件與版本，可以用來查詢授權或已知漏洞。
+  格式為 CycloneDX 1.6 JSON，由 `tools/sbom.sh` 在每次編譯後產生，內容包括 exe 的
+  SHA-256、靜態連結的函式庫（MinGW-w64、libgcc），以及使用到的 Windows 系統 DLL。
+- 設定 `SOURCE_DATE_EPOCH` 可以固定 SBOM 的時間。
+
+### 查詢 SBOM
+
+SBOM 內嵌在 exe 裡，只有 exe 也能查詢：
+
+```powershell
+# 元件清單
+.\hbservice.exe sbom
+
+# 匯出 CycloneDX JSON，供其他工具使用
+.\hbservice.exe sbom json | Out-File sbom.json -Encoding ascii
+```
+
+不要用 `>` 匯出：Windows PowerShell 5.1 會存成 UTF-16，有些工具無法讀取。
+
+元件清單範例（版本依編譯器而不同）：
+
+```
+hbservice 1.1.0
+
+編進程式的第三方元件：
+  mingw-w64-runtime 6.0.0
+  libgcc 8.3.0
+
+使用的 Windows 內建 DLL：
+  advapi32.dll
+  ...
+```
+
+- **編進程式的第三方元件**：程式碼已包含在 exe 裡，有漏洞時要重新編譯才能更新。
+- **Windows 內建 DLL**：不隨程式散布，由 Windows Update 更新，所以沒有列出版本。
+
+SBOM 有兩份，內容只差在 exe 的雜湊值：
+
+| | 內嵌（`sbom json`） | `build/hbservice.cdx.json` |
+|---|---|---|
+| 取得方式 | 只要有 exe | 編譯時產生，發布時要和 exe 一起提供 |
+| exe 的 SHA-256 | 沒有，檔案無法包含自己的雜湊值 | 有，可以核對 exe 是否被更動 |
+
+以下在專案資料夾用 PowerShell 查詢 `build/hbservice.cdx.json`：
+
+```powershell
+# 讀取 SBOM（以下指令都會用到 $sbom）
+$sbom = Get-Content .\build\hbservice.cdx.json -Raw -Encoding utf8 | ConvertFrom-Json
+
+# 列出所有元件：static 是編進 exe 的第三方程式碼，其餘是 Windows 內建 DLL
+$sbom.components | Select-Object name, version, @{n='linkage'; e={$_.properties[0].value}}
+
+# 只看編進 exe 的元件
+$sbom.components | Where-Object { $_.properties[0].value -eq 'static' } | Select-Object name, version
+
+# 確認 SBOM 與 exe 是同一次編譯的結果，應顯示 True
+$sbom.metadata.component.hashes[0].content -eq (Get-FileHash .\build\hbservice.exe).Hash
+```
+
+Linux 可以用 `jq`：
+
+```bash
+jq -r '.components[] | [.name, .version // "-", .properties[0].value] | @tsv' build/hbservice.cdx.json
+```
+
+## 查詢 log
+
+log 在 `C:\ProgramData\hbservice\hbservice.log`（UTF-8），一般使用者也能讀取。
+
+```powershell
+.\hbservice.exe log       # 最近 20 筆
+.\hbservice.exe log 100   # 最近 100 筆
+```
+
+```
+2026-12-24 12:01:42 服務啟動，版本 1.1.0，PID 521568，間隔 1000 ms
+2026-12-24 12:01:43 已在 session 1 啟動發聲程式
+2026-12-24 12:02:09 收到停止要求
+2026-12-24 12:02:09 服務停止，共 26 次 heartbeat，結束代碼 0
+```
+
+每行是本地時間加上事件。`log` 會連同輪替過的舊檔一起顯示；還沒有任何紀錄時傳回代碼 1。
+服務停止的結束代碼 0 代表正常，其他數字是 Windows 錯誤碼，可以用 `net helpmsg <代碼>` 查詢。
+
+要即時觀看或搜尋時，直接用 PowerShell 讀取檔案：
+
+```powershell
+# 持續顯示新的紀錄，按 Ctrl+C 結束
+Get-Content $env:ProgramData\hbservice\hbservice.log -Encoding utf8 -Tail 5 -Wait
+
+# 搜尋特定事件
+Select-String -Path $env:ProgramData\hbservice\hbservice.log -Encoding utf8 -Pattern '鎖定|登入|登出'
+
+# 某一天的紀錄
+Select-String -Path $env:ProgramData\hbservice\hbservice.log -Encoding utf8 -Pattern '^2026-12-24'
+```
+
+| 類別 | log 中的文字 |
+|---|---|
+| 服務 | `服務已安裝`、`服務已移除`、`服務啟動`、`收到停止要求`、`服務停止` |
+| beep | `beep 已開啟`、`beep 已關閉`、`已在 session N 啟動發聲程式` |
+| 使用者 | `使用者登入`、`使用者登出`、`鎖定螢幕`、`解除鎖定`、`切換到本機畫面`、`離開本機畫面` |
+| 遠端桌面 | `遠端桌面連線`、`遠端桌面中斷` |
+| 系統 | `系統進入睡眠`、`系統喚醒`、`系統關機` |
+| 錯誤 | `無法…`、`部分使用率無法取得`、`設定 … 超出範圍`、`發聲程式已結束（登出或異常），稍後重試` |
+
+- `session N` 是 Windows 的登入工作階段編號。只記編號，不記使用者名稱。heartbeat 和使用率不寫入 log，請看 `heartbeat.txt`。
+- 超過 1 MB 時，舊內容會移到 `hbservice.log.1`，只保留一份。
+- `console` 模式的訊息只顯示在畫面上，不寫入這個檔案。
+- `uninstall` 不會刪除 log。
+
 ## 檔案
 
 - `%ProgramData%\hbservice\heartbeat.txt`：最後一次 heartbeat 的 Unix 時間、次數、PID 與使用率
-- `%ProgramData%\hbservice\hbservice.log`：啟動、停止與錯誤，超過 1 MB 會輪替
-- `hbservice.ini`：間隔、頻率、長度、是否取得使用率。修改後要重新啟動服務；只有
-  `[beep]` 的 `enabled` 會立即生效，也可以用 `beep on` / `beep off` 切換
+- `%ProgramData%\hbservice\hbservice.log`：事件與錯誤，見[查詢 log](#查詢-log)
+- `hbservice.ini`：見[設定](#設定)

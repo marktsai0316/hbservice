@@ -134,6 +134,8 @@ int scm_install(void)
         !ChangeServiceConfig2W(svc, SERVICE_CONFIG_FAILURE_ACTIONS_FLAG, &flag))
         out_error(L"服務已安裝，但無法設定說明或自動重啟", GetLastError());
 
+    if (prepare_data_dir())
+        log_msg(L"服務已安裝，版本 %ls，程式 %ls", VERSION_TEXT, exe);
     out(L"服務 %ls 已安裝，開機時會自動啟動。\n  程式：%ls\n", SERVICE_NAME, exe);
     if (!under_program_files(exe))
         out(L"注意：程式不在 Program Files 底下。服務以 LocalSystem 執行，\n"
@@ -153,8 +155,10 @@ int scm_uninstall(void)
         rc = fail(L"無法停止服務，未移除");
     else if (!DeleteService(svc))
         rc = fail(L"無法移除服務");
-    else
+    else {
+        log_msg(L"服務已移除");
         out(L"服務 %ls 已移除。log 保留在 %%ProgramData%%\\hbservice。\n", SERVICE_NAME);
+    }
     CloseServiceHandle(svc);
     return rc;
 }
@@ -206,11 +210,31 @@ static const wchar_t *state_text(DWORD state)
     return L"其他";
 }
 
+/* Unix 時間轉成本地時間，例如 2026-12-24 11:46:51 */
+static void format_local_time(ULONGLONG unix_time, wchar_t *buf, size_t cch)
+{
+    ULARGE_INTEGER v;
+    FILETIME ft;
+    SYSTEMTIME utc, t;
+    v.QuadPart = (unix_time + 11644473600ULL) * 10000000ULL;
+    ft.dwLowDateTime = v.LowPart;
+    ft.dwHighDateTime = v.HighPart;
+    if (FileTimeToSystemTime(&ft, &utc) && SystemTimeToTzSpecificLocalTime(NULL, &utc, &t))
+        _snwprintf(buf, cch - 1, L"%04d-%02d-%02d %02d:%02d:%02d",
+                   t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    else
+        wcsncpy(buf, L"時間不明", cch - 1);
+    buf[cch - 1] = L'\0';
+}
+
 int scm_status(void)
 {
     SERVICE_STATUS_PROCESS s;
     ULONGLONG when, count;
-    SC_HANDLE svc = open_service(SERVICE_QUERY_STATUS);
+    SC_HANDLE svc;
+
+    out(L"版本：%ls\n", VERSION_TEXT);
+    svc = open_service(SERVICE_QUERY_STATUS);
     if (svc == NULL) {
         BOOL missing = GetLastError() == ERROR_SERVICE_DOES_NOT_EXIST;
         int rc = fail(L"無法開啟服務");
@@ -229,7 +253,10 @@ int scm_status(void)
     out(L"beep：%ls\n", beep_is_enabled() ? L"開啟" : L"關閉");
     if (read_heartbeat(&when, &count)) {
         ULONGLONG now = unix_now();
-        out(L"最後一次 heartbeat：%I64u 秒前（第 %I64u 次）\n", now > when ? now - when : 0, count);
+        wchar_t time[32];
+        format_local_time(when, time, 32);
+        out(L"最後一次 heartbeat：%ls（%I64u 秒前，第 %I64u 次）\n",
+            time, now > when ? now - when : 0, count);
     } else {
         out(L"最後一次 heartbeat：沒有紀錄\n");
     }

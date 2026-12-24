@@ -19,15 +19,19 @@ static const struct {
 
 static int usage(void)
 {
+    out(L"hbservice %ls\n\n", VERSION_TEXT);
     out(L"用法：hbservice <指令> [--no-elevate]\n\n"
         L"  install        安裝服務（開機自動啟動）\n"
         L"  uninstall      停止並移除服務\n"
         L"  start          啟動服務\n"
         L"  stop           停止服務\n"
         L"  restart        重新啟動服務\n"
-        L"  status         顯示服務狀態、beep 開關與最後一次 heartbeat\n"
+        L"  status         顯示版本、服務狀態、beep 開關與最後一次 heartbeat\n"
         L"  usage          顯示目前 CPU、iGPU、dGPU、NPU 使用率（不需安裝服務）\n"
         L"  beep [on|off]  開啟或關閉 beep，立即生效；省略則顯示目前設定\n"
+        L"  version        顯示版本\n"
+        L"  log [筆數]     顯示最近的 log，預設 20 筆\n"
+        L"  sbom [json]    顯示程式包含的元件；json 輸出完整的 CycloneDX SBOM\n"
         L"  console [秒數] 不安裝服務，直接執行；省略秒數則執行到按下 Ctrl+C\n\n"
         L"  --no-elevate   權限不足時直接傳回錯誤，不顯示 UAC 視窗\n\n"
         L"結束代碼：0 成功、1 失敗、2 用法錯誤、3 服務未執行、5 權限不足\n");
@@ -103,6 +107,45 @@ static void attach_parent_console(DWORD pid)
         SetStdHandle(STD_OUTPUT_HANDLE, h);
 }
 
+static int log_command(const wchar_t *arg)
+{
+    unsigned long lines = 20;
+    if (arg) {
+        wchar_t *end;
+        lines = wcstoul(arg, &end, 10);
+        if (*arg < L'0' || *arg > L'9' || *end != L'\0' || lines == 0)
+            return usage();
+    }
+    if (!log_print_tail(lines)) {
+        out(L"目前沒有 log。\n");
+        return EXIT_FAILED;
+    }
+    return EXIT_OK;
+}
+
+/* SBOM 在編譯時內嵌為資源 */
+static int sbom_command(const wchar_t *arg)
+{
+    HRSRC res;
+    HGLOBAL mem;
+    const char *text;
+    BOOL json = arg != NULL;
+
+    if (json && wcscmp(arg, L"json") != 0)
+        return usage();
+    res = FindResourceW(NULL, json ? L"SBOM_JSON" : L"SBOM_LIST", (const wchar_t *)RT_RCDATA);
+    mem = res ? LoadResource(NULL, res) : NULL;
+    text = mem ? LockResource(mem) : NULL;
+    if (text == NULL) {
+        out_error(L"讀不到內嵌的 SBOM", GetLastError());
+        return EXIT_FAILED;
+    }
+    if (!json)
+        out(L"hbservice %ls\n\n", VERSION_TEXT);
+    out_utf8(text, (int)SizeofResource(NULL, res));
+    return EXIT_OK;
+}
+
 /* 設定檔可以寫入就直接改，沒有權限（例如在 Program Files）才提權 */
 static int beep_command(const wchar_t *arg, BOOL no_elevate)
 {
@@ -168,8 +211,16 @@ int wmain(int argc, wchar_t **argv)
 
     if (wcscmp(argv[1], L"beep") == 0 && argc <= 3)
         return beep_command(argc == 3 ? argv[2] : NULL, no_elevate);
+    if (wcscmp(argv[1], L"log") == 0 && argc <= 3)
+        return log_command(argc == 3 ? argv[2] : NULL);
+    if (wcscmp(argv[1], L"sbom") == 0 && argc <= 3)
+        return sbom_command(argc == 3 ? argv[2] : NULL);
     if (argc != 2)
         return usage();
+    if (wcscmp(argv[1], L"version") == 0 || wcscmp(argv[1], L"--version") == 0) {
+        out(L"hbservice %ls\n", VERSION_TEXT);
+        return EXIT_OK;
+    }
 
     for (i = 0; i < sizeof COMMANDS / sizeof COMMANDS[0]; i++) {
         if (wcscmp(argv[1], COMMANDS[i].name) != 0)

@@ -4,6 +4,7 @@
 #include <sddl.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <wchar.h>
 
 #define LOG_MAX_BYTES (1024 * 1024)
@@ -47,6 +48,22 @@ void out(const wchar_t *fmt, ...)
     put_text(buf);
 }
 
+/* 長度不限的 UTF-8 文字 */
+void out_utf8(const char *text, int len)
+{
+    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD mode, written;
+    if (!GetConsoleMode(h, &mode)) {
+        WriteFile(h, text, (DWORD)len, &written, NULL);
+    } else {
+        int n = MultiByteToWideChar(CP_UTF8, 0, text, len, NULL, 0);
+        wchar_t *w = malloc((size_t)n * sizeof *w);
+        if (w && MultiByteToWideChar(CP_UTF8, 0, text, len, w, n))
+            WriteConsoleW(h, w, (DWORD)n, &written, NULL);
+        free(w);
+    }
+}
+
 void out_error(const wchar_t *what, DWORD err)
 {
     wchar_t msg[512] = L"";
@@ -86,7 +103,8 @@ void log_msg(const wchar_t *fmt, ...)
     if (!data_path(path, PATH_LEN, L"hbservice.log") ||
         !data_path(old, PATH_LEN, L"hbservice.log.1"))
         return;
-    h = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL,
+    /* 多個執行緒與程序可能同時寫入：必須共用寫入，每行以單次附加完成 */
+    h = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
                     OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE)
         return;
@@ -96,6 +114,51 @@ void log_msg(const wchar_t *fmt, ...)
     CloseHandle(h);
     if (size.QuadPart > LOG_MAX_BYTES)
         MoveFileExW(path, old, MOVEFILE_REPLACE_EXISTING);
+}
+
+/* 把檔案內容接到 *buf 後面；檔案不存在就略過 */
+static void append_file(const wchar_t *file, char **buf, DWORD *len)
+{
+    wchar_t path[PATH_LEN];
+    LARGE_INTEGER size;
+    HANDLE h;
+    char *p;
+    DWORD got = 0;
+
+    if (!data_path(path, PATH_LEN, file))
+        return;
+    h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                    NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return;
+    if (GetFileSizeEx(h, &size) && size.QuadPart > 0 && size.QuadPart <= 16 * LOG_MAX_BYTES &&
+        (p = realloc(*buf, *len + (size_t)size.QuadPart)) != NULL) {
+        *buf = p;
+        if (ReadFile(h, p + *len, (DWORD)size.QuadPart, &got, NULL))
+            *len += got;
+    }
+    CloseHandle(h);
+}
+
+BOOL log_print_tail(DWORD lines)
+{
+    char *buf = NULL;
+    DWORD len = 0, start;
+
+    /* 連同輪替過的舊檔一起讀，剛輪替完也看得到先前的紀錄 */
+    append_file(L"hbservice.log.1", &buf, &len);
+    append_file(L"hbservice.log", &buf, &len);
+    if (len == 0) {
+        free(buf);
+        return FALSE;
+    }
+    /* 從結尾往前找第 lines 筆的開頭；最後一個換行屬於最後一筆 */
+    for (start = len - 1; start > 0; start--)
+        if (buf[start - 1] == '\n' && --lines == 0)
+            break;
+    out_utf8(buf + start, (int)(len - start));
+    free(buf);
+    return TRUE;
 }
 
 BOOL get_exe_path(wchar_t *buf, DWORD cch)

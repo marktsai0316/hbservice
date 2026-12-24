@@ -1,0 +1,27 @@
+/* Windows file properties. version.h is generated from VERSION. */
+#include <winver.h>
+#include "version.h"
+
+1 VERSIONINFO
+FILEVERSION    HB_VERSION_RC
+PRODUCTVERSION HB_VERSION_RC
+FILEOS         VOS_NT_WINDOWS32
+FILETYPE       VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription",  "Heartbeat Beep Service"
+            VALUE "FileVersion",      HB_VERSION
+            VALUE "InternalName",     "hbservice"
+            VALUE "OriginalFilename", "hbservice.exe"
+            VALUE "ProductName",      "hbservice"
+            VALUE "ProductVersion",   HB_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

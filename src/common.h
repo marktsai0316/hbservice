@@ -11,6 +11,9 @@
 #define _WIN32_WINNT 0x0A00 /* Windows 10 / Server 2016 */
 #endif
 #include <windows.h>
+#include "version.h"     /* 由 Makefile 從 VERSION 產生 */
+
+#define VERSION_TEXT L"" HB_VERSION
 
 #define SERVICE_NAME    L"hbservice"
 #define SERVICE_DISPLAY L"Heartbeat Beep Service"
@@ -66,9 +69,11 @@ int  usage_command(void);
 /* util.c
  * 注意：格式字串中的寬字串一律用 %ls，各種 C runtime 的解讀才會一致。 */
 void out(const wchar_t *fmt, ...);
+void out_utf8(const char *text, int len);
 void out_error(const wchar_t *what, DWORD err);
 void log_to_console(BOOL enable);
 void log_msg(const wchar_t *fmt, ...);
+BOOL log_print_tail(DWORD lines);    /* 沒有 log 時傳回 FALSE */
 BOOL get_exe_path(wchar_t *buf, DWORD cch);
 void load_config(Config *cfg);
 BOOL beep_is_enabled(void);      /* 每次都重新讀取設定檔 */
