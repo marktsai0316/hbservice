@@ -27,10 +27,11 @@ static int usage(void)
         L"  start          啟動服務\n"
         L"  stop           停止服務\n"
         L"  restart        重新啟動服務\n"
-        L"  status         顯示版本、服務狀態、beep 開關與最後一次 heartbeat\n"
+        L"  status         顯示版本、服務狀態、beep 與 osd 開關、最後一次 heartbeat\n"
         L"  heartbeat      顯示服務最後記錄的 heartbeat 與使用率\n"
-        L"  usage          顯示目前 CPU、iGPU、dGPU、NPU 使用率（不需安裝服務）\n"
+        L"  usage          顯示目前 CPU、RAM、iGPU、dGPU、NPU 使用率（不需安裝服務）\n"
         L"  beep [on|off]  開啟或關閉 beep，立即生效；省略則顯示目前設定\n"
+        L"  osd [on|off]   開啟或關閉右上角的使用率 OSD，用法同上\n"
         L"  version        顯示版本\n"
         L"  log [筆數]     顯示最近的 log，預設 20 筆\n"
         L"  sbom [json]    顯示程式包含的元件；json 輸出完整的 CycloneDX SBOM\n"
@@ -148,29 +149,32 @@ static int sbom_command(const wchar_t *arg)
     return EXIT_OK;
 }
 
-/* 設定檔可以寫入就直接改，沒有權限（例如在 Program Files）才提權 */
-static int beep_command(const wchar_t *arg, BOOL no_elevate)
+/* beep 與 osd：設定檔可以寫入就直接改，沒有權限（例如在 Program Files）才提權 */
+static int switch_command(const wchar_t *name, const wchar_t *arg, BOOL no_elevate)
 {
     BOOL on;
     if (arg == NULL) {
-        out(L"beep：%ls\n", beep_is_enabled() ? L"開啟" : L"關閉");
+        out(L"%ls：%ls\n", name, switch_is_on(name) ? L"開啟" : L"關閉");
         return EXIT_OK;
     }
     on = wcscmp(arg, L"on") == 0;
     if (!on && wcscmp(arg, L"off") != 0)
         return usage();
-    if (!beep_set_enabled(on)) {
+    if (!switch_set(name, on)) {
         DWORD err = GetLastError();
         if (err == ERROR_ACCESS_DENIED && !is_elevated()) {
-            if (!no_elevate)
-                return run_elevated(on ? L"beep on" : L"beep off");
+            if (!no_elevate) {
+                wchar_t command[32];
+                _snwprintf(command, 32, L"%ls %ls", name, arg);
+                return run_elevated(command);
+            }
             out(L"沒有寫入設定檔的權限。\n");
             return EXIT_NEED_ADMIN;
         }
         out_error(L"無法寫入設定檔", err);
         return EXIT_FAILED;
     }
-    out(L"beep 已%ls。\n", on ? L"開啟" : L"關閉");
+    out(L"%ls 已%ls。\n", name, on ? L"開啟" : L"關閉");
     return EXIT_OK;
 }
 
@@ -187,8 +191,10 @@ int wmain(int argc, wchar_t **argv)
         return service_main_entry();
     if (wcscmp(argv[1], L"beeper") == 0)
         return beeper_main(argc, argv);
-    if (wcscmp(argv[1], L"osd") == 0)
-        return osd_main();
+    if (wcscmp(argv[1], L"osd-unlock") == 0)
+        return osd_unlock_main();
+    if (wcscmp(argv[1], L"osd-usage") == 0)
+        return osd_usage_main(argc, argv);
 
     if (wcscmp(argv[1], L"console") == 0) {
         unsigned long seconds = 0;
@@ -213,8 +219,8 @@ int wmain(int argc, wchar_t **argv)
         argc -= 2;
     }
 
-    if (wcscmp(argv[1], L"beep") == 0 && argc <= 3)
-        return beep_command(argc == 3 ? argv[2] : NULL, no_elevate);
+    if ((wcscmp(argv[1], L"beep") == 0 || wcscmp(argv[1], L"osd") == 0) && argc <= 3)
+        return switch_command(argv[1], argc == 3 ? argv[2] : NULL, no_elevate);
     if (wcscmp(argv[1], L"log") == 0 && argc <= 3)
         return log_command(argc == 3 ? argv[2] : NULL);
     if (wcscmp(argv[1], L"sbom") == 0 && argc <= 3)

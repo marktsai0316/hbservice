@@ -1,7 +1,8 @@
 # hbservice
 
-用 C 寫的 Windows Service：每秒產生一次 heartbeat，記錄 CPU、iGPU、dGPU、NPU 使用率，
-並在本機登入者的桌面發出 beep 聲。解除鎖定螢幕時，左上角會顯示「Unlocked Screen」3 秒。
+用 C 寫的 Windows Service：每秒產生一次 heartbeat，記錄 CPU、記憶體、iGPU、dGPU、NPU 使用率，
+並在本機登入者的桌面發出 beep 聲。螢幕右上角會持續顯示使用率；
+解除鎖定螢幕時，左上角會顯示「Unlocked Screen」3 秒。
 在 Linux 上編譯，在 64 位元 Windows 10 / Server 2016 以上執行。
 
 ## 編譯（Ubuntu / Debian）
@@ -37,10 +38,11 @@ gmake CROSS=
 | `install` | 安裝服務，開機自動啟動，異常結束後自動重啟 | 是 |
 | `uninstall` | 停止並移除服務 | 是 |
 | `start` / `stop` / `restart` | 控制服務，等狀態確實改變才結束 | 是 |
-| `status` | 顯示版本、狀態、PID、beep 開關、最後一次 heartbeat | 否 |
+| `status` | 顯示版本、狀態、PID、beep 與 osd 開關、最後一次 heartbeat | 否 |
 | `heartbeat` | 顯示服務最後記錄的 heartbeat 與使用率（`heartbeat.txt`） | 否 |
-| `usage` | 當場取樣 1 秒，顯示目前的 CPU、iGPU、dGPU、NPU 使用率 | 否 |
+| `usage` | 當場取樣 1 秒，顯示目前的 CPU、記憶體、iGPU、dGPU、NPU 使用率 | 否 |
 | `beep [on\|off]` | 開啟或關閉 beep，立即生效；省略則顯示目前設定 | 設定檔不可寫入時才需要 |
+| `osd [on\|off]` | 開啟或關閉右上角的[使用率 OSD](#使用率-osd)，立即生效；省略則顯示目前設定 | 設定檔不可寫入時才需要 |
 | `version` | 顯示版本 | 否 |
 | `log [筆數]` | 顯示最近的 log，預設 20 筆 | 否 |
 | `sbom [json]` | 顯示程式包含的元件；`json` 輸出完整 SBOM | 否 |
@@ -53,10 +55,11 @@ gmake CROSS=
 `status` 的輸出範例：
 
 ```
-版本：1.3.0
+版本：1.4.0
 狀態：執行中
 PID：1234
 beep：開啟
+osd：開啟
 最後一次 heartbeat：2026-12-24 11:46:50（0 秒前，第 199 次）
 ```
 
@@ -80,13 +83,13 @@ beep：開啟
 | 輸出 | 畫面 | `hbservice.log` 和 `heartbeat.txt` |
 | 發聲 | 自己發聲 | 在登入者的 session 啟動發聲程式 |
 | 登入、鎖定、睡眠等事件 | 不記錄 | 記錄 |
-| 解除鎖定的畫面提示 | 不顯示 | 顯示 |
+| 使用率 OSD、解除鎖定的提示 | 不顯示 | 顯示 |
 
 兩者使用同一份 `hbservice.ini`。同時執行時會各自發聲。
 
 ## 設定
 
-設定檔 `hbservice.ini` 與 exe 放在同一個資料夾。除了 `[beep]` 的 `enabled` 會立即生效，
+設定檔 `hbservice.ini` 與 exe 放在同一個資料夾。除了 `[beep]` 和 `[osd]` 的 `enabled` 會立即生效，
 其他項目要 `restart` 才會套用。
 
 | 區段 | 項目 | 預設 | 說明 |
@@ -96,6 +99,7 @@ beep：開啟
 | `[beep]` | `frequency_hz` | 800 | 頻率，37 到 32767 Hz |
 | `[beep]` | `duration_ms` | 100 | 長度，10 到 5000 毫秒，最長為間隔的一半 |
 | `[usage]` | `enabled` | 1 | 是否取得使用率 |
+| `[osd]` | `enabled` | 1 | 是否顯示使用率 OSD，也可以用 `osd on` / `osd off` 切換 |
 
 ## 運作方式
 
@@ -105,22 +109,26 @@ beep：開啟
 - 聲音用 waveOut 播放，兩聲之間持續播放靜音，間隔才會準確。Windows 的 `Beep()` 實測會
   延遲約 0.6 秒，且聲音不完整。持續播放可能會讓電腦不會自動進入睡眠。
 - 沒有人在本機登入時沒有聲音，heartbeat 照常執行。不支援遠端桌面的 session。
-- 解除鎖定時，服務同樣以登入者的權限啟動 `osd` 模式，在主螢幕左上角顯示提示，3 秒後自動結束。
+- 解除鎖定時，服務同樣以登入者的權限啟動 `osd-unlock` 模式，在主螢幕左上角顯示提示，3 秒後自動結束。
   提示不會搶走焦點，滑鼠點擊也會穿透；全螢幕獨佔的程式（例如部分遊戲）可能會蓋住它。
-  執行 `hbservice.exe osd` 可以預覽。
+  執行 `hbservice.exe osd-unlock` 可以預覽。
 - 已知問題：剛開始發聲時音訊裝置需要時間啟動，前兩聲可能靠得很近，之後恢復正常。
 
 ## 使用率
 
 - 來源是 Windows 效能計數器，算法比照工作管理員：GPU / NPU 取最忙的引擎。
 - iGPU、dGPU、NPU 由 DXGI 與 DXCore 的硬體屬性區分。GPU / NPU 需要 Windows 10 2004 以上，
-  NPU 還需要驅動程式與 Windows 版本提供計數器。較舊的系統只有 CPU。
+  NPU 還需要驅動程式與 Windows 版本提供計數器。較舊的系統只有 CPU 和記憶體。
+- 記憶體（RAM）的已使用量是總量減去可用量，和工作管理員相同；總量是 Windows 可以使用的實體記憶體。
 - dGPU 和 NPU 尚未在實際硬體上驗證。
 - 每秒在獨立執行緒取樣一次，數值是前 1 秒的平均，每次 heartbeat 寫入 `heartbeat.txt`：
 
 ```
 cpu_percent=12.3
 cpu_name=Intel(R) Core(TM) i7-9700K CPU @ 3.60GHz
+ram_percent=50.0
+ram_used_mb=8150
+ram_total_mb=16300
 igpu0_percent=4.5
 igpu0_name=Intel(R) UHD Graphics 630
 ```
@@ -133,12 +141,24 @@ igpu0_name=Intel(R) UHD Graphics 630
 時間：2026-12-24 11:46:50（0 秒前，第 199 次）
 PID：1234
   CPU    12.3%  Intel(R) Core(TM) i7-9700K CPU @ 3.60GHz
+  RAM    50.0%  8.0 / 15.9 GB
   iGPU    4.5%  Intel(R) UHD Graphics 630
   dGPU  未偵測到
   NPU   未偵測到
 ```
 
 服務停止後，這裡會停在最後一次的數值。要看現在的使用率請用 `usage`，它不需要服務執行。
+
+## 使用率 OSD
+
+服務執行時，本機登入者的主螢幕右上角會顯示 CPU、記憶體、iGPU、dGPU、NPU 的使用率，每次 heartbeat 更新。
+
+- 半透明的深色底板，隱約看得到後面的畫面；文字和長條不透明，在淺色或深色畫面上都看得清楚。
+- 保持在最上層，不會搶走焦點，滑鼠點擊會穿透到後面的視窗。全螢幕獨佔的程式可能會蓋住它。
+- 長條低於 60% 為綠色，60% 以上為橘色，85% 以上為紅色。沒有資料時顯示「–」，沒有該裝置就不顯示。
+- 數值來自 `heartbeat.txt`，所以 `[usage]` 的 `enabled` 設為 0 時不會顯示。
+- 服務停止或卡住時會自動消失。
+- 不想顯示時執行 `hbservice.exe osd off`，不需要重新啟動服務。
 
 ## 版本與 SBOM
 
@@ -245,10 +265,11 @@ Select-String -Path $env:ProgramData\hbservice\hbservice.log -Encoding utf8 -Pat
 |---|---|
 | 服務 | `服務已安裝`、`服務已移除`、`服務啟動`、`收到停止要求`、`服務停止` |
 | beep | `beep 已開啟`、`beep 已關閉`、`已在 session N 啟動發聲程式` |
+| OSD | `osd 已開啟`、`osd 已關閉`、`已在 session N 啟動使用率 OSD` |
 | 使用者 | `使用者登入`、`使用者登出`、`鎖定螢幕`、`解除鎖定`、`切換到本機畫面`、`離開本機畫面` |
 | 遠端桌面 | `遠端桌面連線`、`遠端桌面中斷` |
 | 系統 | `系統進入睡眠`、`系統喚醒`、`系統關機` |
-| 錯誤 | `無法…`、`部分使用率無法取得`、`設定 … 超出範圍`、`發聲程式已結束（登出或異常），稍後重試` |
+| 錯誤 | `無法…`、`部分使用率無法取得`、`設定 … 超出範圍`、`…已結束（登出或異常），稍後重試` |
 
 - `session N` 是 Windows 的登入工作階段編號。只記編號，不記使用者名稱。heartbeat 和使用率不寫入 log，請看 `heartbeat.txt`。
 - 超過 1 MB 時，舊內容會移到 `hbservice.log.1`，只保留一份。

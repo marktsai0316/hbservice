@@ -277,7 +277,8 @@ int scm_status(void)
     out(L"狀態：%ls\n", state_text(s.dwCurrentState));
     if (s.dwProcessId)
         out(L"PID：%lu\n", s.dwProcessId);
-    out(L"beep：%ls\n", beep_is_enabled() ? L"開啟" : L"關閉");
+    out(L"beep：%ls\n", switch_is_on(L"beep") ? L"開啟" : L"關閉");
+    out(L"osd：%ls\n", switch_is_on(L"osd") ? L"開啟" : L"關閉");
     out(L"最後一次 heartbeat：");
     if (read_heartbeat(&hb))
         print_heartbeat_time(&hb);

@@ -1,10 +1,11 @@
-/* CPU / iGPU / dGPU / NPU 使用率
+/* CPU / RAM / iGPU / dGPU / NPU 使用率
  *
  * 數值來自 Windows 效能計數器（PDH），算法比照工作管理員：
+ *   RAM      GlobalMemoryStatusEx，已使用 = 總量 - 可用
  *   CPU      % Processor Utility
  *   GPU/NPU  同一引擎加總所有程序，再取最忙的引擎
  * 裝置種類由 DXCore 判斷，以 LUID 對應到計數器。
- * DXCore 需要 Windows 10 2004 以上，較舊的系統只提供 CPU。 */
+ * DXCore 需要 Windows 10 2004 以上，較舊的系統只提供 CPU 和 RAM。 */
 #define COBJMACROS
 #include "common.h"
 #include <dxgi.h>
@@ -271,6 +272,20 @@ static PDH_FMT_COUNTERVALUE_ITEM_W *read_gpu_items(Sampler *s, DWORD *count)
     return NULL;
 }
 
+static void read_ram(Usage *u)
+{
+    MEMORYSTATUSEX m;
+    ULONGLONG used;
+    m.dwLength = sizeof m;
+    if (!GlobalMemoryStatusEx(&m) || m.ullTotalPhys == 0)
+        return;
+    used = m.ullTotalPhys - m.ullAvailPhys;
+    u->ram_ok = TRUE;
+    u->ram = 100.0 * (double)used / (double)m.ullTotalPhys;
+    u->ram_used_mb = used >> 20;
+    u->ram_total_mb = m.ullTotalPhys >> 20;
+}
+
 static void sampler_read(Sampler *s, Usage *u)
 {
     static double load[USAGE_MAX_DEVICES][MAX_PHYS][MAX_ENGINES]; /* 只有一個執行緒會取樣 */
@@ -281,6 +296,7 @@ static void sampler_read(Sampler *s, Usage *u)
 
     ZeroMemory(u, sizeof *u);
     CopyMemory(u->cpu_name, s->cpu_name, sizeof u->cpu_name);
+    read_ram(u);
     if (s->factory && lists_stale(s))
         enumerate(s);
     if (PdhCollectQueryData(s->query) != ERROR_SUCCESS)
@@ -392,13 +408,27 @@ const wchar_t *device_kind_name(DeviceKind kind)
     return kind == DEVICE_IGPU ? L"iGPU" : kind == DEVICE_DGPU ? L"dGPU" : L"NPU";
 }
 
+void usage_ram_text(const Usage *u, wchar_t *buf, size_t cch)
+{
+    buf[0] = L'\0';
+    if (u->ram_ok)
+        _snwprintf(buf, cch - 1, L"%.1f / %.1f GB", u->ram_used_mb / 1024.0, u->ram_total_mb / 1024.0);
+    buf[cch - 1] = L'\0';
+}
+
 void usage_print(const Usage *u)
 {
+    wchar_t ram[64];
     int kind, i;
     if (u->cpu_ok)
         out(L"  %-4ls  %5.1f%%  %ls\n", L"CPU", u->cpu, u->cpu_name);
     else
         out(L"  %-4ls  無資料  %ls\n", L"CPU", u->cpu_name);
+    usage_ram_text(u, ram, 64);
+    if (u->ram_ok)
+        out(L"  %-4ls  %5.1f%%  %ls\n", L"RAM", u->ram, ram);
+    else
+        out(L"  %-4ls  無資料\n", L"RAM");
     if (!u->devices_ok) {
         out(L"  GPU / NPU   無資料（需要 Windows 10 2004 以上）\n");
         return;

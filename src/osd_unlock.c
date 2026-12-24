@@ -7,13 +7,13 @@
 #define DESKTOP_WAIT_MS 5000
 
 /* 由服務呼叫 */
-void osd_show(DWORD session)
+void osd_unlock_show(DWORD session)
 {
     HANDLE token, process;
     BOOL ok = WTSQueryUserToken(session, &token);
     if (ok) {
         DWORD err;
-        ok = spawn_as_user(token, L"osd", &process);
+        ok = spawn_as_user(token, L"osd-unlock", &process);
         err = GetLastError();
         CloseHandle(token);
         SetLastError(err);
@@ -62,8 +62,8 @@ static LRESULT CALLBACK osd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-/* osd（內部使用） */
-int osd_main(void)
+/* osd-unlock（內部使用） */
+int osd_unlock_main(void)
 {
     WNDCLASSW wc;
     RECT work = { 0, 0, 0, 0 };
@@ -95,9 +95,7 @@ int osd_main(void)
     wc.lpszClassName = L"hbservice_osd";
     RegisterClassW(&wc);
 
-    /* 不搶焦點、滑鼠可以穿透、不出現在工作列 */
-    hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW |
-                           WS_EX_LAYERED | WS_EX_TRANSPARENT,
+    hwnd = CreateWindowExW(OSD_EX_STYLE,
                            wc.lpszClassName, OSD_TEXT, WS_POPUP,
                            work.left + margin, work.top + margin,
                            text.cx + pad * 2, text.cy + pad, NULL, NULL, wc.hInstance, NULL);

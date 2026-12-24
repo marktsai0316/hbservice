@@ -191,16 +191,16 @@ static BOOL ini_path(wchar_t *path)
     return TRUE;
 }
 
-BOOL beep_is_enabled(void)
+BOOL switch_is_on(const wchar_t *section)
 {
     wchar_t path[PATH_LEN];
-    return !ini_path(path) || GetPrivateProfileIntW(L"beep", L"enabled", 1, path) != 0;
+    return !ini_path(path) || GetPrivateProfileIntW(section, L"enabled", 1, path) != 0;
 }
 
-BOOL beep_set_enabled(BOOL on)
+BOOL switch_set(const wchar_t *section, BOOL on)
 {
     wchar_t path[PATH_LEN];
-    return ini_path(path) && WritePrivateProfileStringW(L"beep", L"enabled", on ? L"1" : L"0", path);
+    return ini_path(path) && WritePrivateProfileStringW(section, L"enabled", on ? L"1" : L"0", path);
 }
 
 void load_config(Config *cfg)
@@ -297,6 +297,9 @@ static void append_usage(wchar_t *text, size_t cch, const Usage *u)
         append(text, cch, L"cpu_percent=\r\n");
     if (u->cpu_name[0])
         append(text, cch, L"cpu_name=%ls\r\n", u->cpu_name);
+    if (u->ram_ok)
+        append(text, cch, L"ram_percent=%.1f\r\nram_used_mb=%I64u\r\nram_total_mb=%I64u\r\n",
+               u->ram, u->ram_used_mb, u->ram_total_mb);
     for (i = 0; i < u->count; i++) {
         const UsageDevice *d = &u->devices[i];
         int n = index[d->kind]++;
@@ -345,6 +348,19 @@ static void parse_usage_line(Heartbeat *hb, const char *key, const char *value)
     }
     if (strcmp(key, "cpu_name") == 0) {
         MultiByteToWideChar(CP_UTF8, 0, value, -1, u->cpu_name, USAGE_NAME_LEN);
+        return;
+    }
+    if (strcmp(key, "ram_percent") == 0) {
+        u->ram_ok = *value != '\0';
+        u->ram = strtod(value, NULL);
+        return;
+    }
+    if (strcmp(key, "ram_used_mb") == 0) {
+        u->ram_used_mb = strtoul(value, NULL, 10);
+        return;
+    }
+    if (strcmp(key, "ram_total_mb") == 0) {
+        u->ram_total_mb = strtoul(value, NULL, 10);
         return;
     }
     for (kind = DEVICE_IGPU; kind <= DEVICE_NPU; kind++) {

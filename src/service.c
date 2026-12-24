@@ -1,5 +1,6 @@
 /* heartbeat 主迴圈、服務進入點與 console 模式 */
 #include "common.h"
+#include <wchar.h>
 
 static HANDLE g_stop;
 static SERVICE_STATUS_HANDLE g_status_handle;
@@ -67,7 +68,7 @@ static DWORD WINAPI control_handler(DWORD control, DWORD type, void *data, void 
     case SERVICE_CONTROL_SESSIONCHANGE:
         log_session_event(type, data);
         if (type == WTS_SESSION_UNLOCK && data)
-            osd_show(((const WTSSESSION_NOTIFICATION *)data)->dwSessionId);
+            osd_unlock_show(((const WTSSESSION_NOTIFICATION *)data)->dwSessionId);
         return NO_ERROR;
     case SERVICE_CONTROL_POWEREVENT:
         if (type == PBT_APMSUSPEND)
@@ -81,17 +82,29 @@ static DWORD WINAPI control_handler(DWORD control, DWORD type, void *data, void 
     return ERROR_CALL_NOT_IMPLEMENTED;
 }
 
+/* 傳回目前的開關，和上次不同時寫入 log */
+static BOOL read_switch(const wchar_t *section, BOOL *last)
+{
+    BOOL on = switch_is_on(section);
+    if (on != *last)
+        log_msg(L"%ls 已%ls", section, on ? L"開啟" : L"關閉");
+    *last = on;
+    return on;
+}
+
 static DWORD run_service(void)
 {
     Config cfg;
-    Beeper beeper;
+    Helper beeper = { .label = L"發聲程式" }, osd = { .label = L"使用率 OSD" };
+    wchar_t beeper_options[64], osd_options[32];
     HANDLE waits[2], timer;
     ULONGLONG count = 0;
-    BOOL write_failed = FALSE, beep_on = TRUE;
+    BOOL write_failed = FALSE, beep_on = TRUE, osd_on = TRUE;
     DWORD r, err = NO_ERROR;
 
     load_config(&cfg);
-    ZeroMemory(&beeper, sizeof beeper);
+    _snwprintf(beeper_options, 64, L"%lu %lu %lu", cfg.beep_freq, cfg.beep_ms, cfg.interval_ms * 3 + 2000);
+    _snwprintf(osd_options, 32, L"%lu", cfg.interval_ms * 3 + 2000);
     timer = create_heartbeat_timer(cfg.interval_ms);
     if (timer == NULL)
         return GetLastError();
@@ -111,19 +124,23 @@ static DWORD run_service(void)
         if (!ok && !write_failed)
             log_msg(L"無法寫入 heartbeat 狀態檔，錯誤 %lu", GetLastError());
         write_failed = !ok;
-        on = beep_is_enabled();     /* beep on / off 不必重新啟動服務就會生效 */
-        if (on != beep_on)
-            log_msg(L"beep 已%ls", on ? L"開啟" : L"關閉");
-        beep_on = on;
+        /* beep 與 osd 的開關不必重新啟動服務就會生效 */
+        on = read_switch(L"beep", &beep_on);
         if (on)
-            beeper_tick(&beeper, &cfg);
+            helper_tick(&beeper, L"beeper", beeper_options);
         else
-            beeper_stop(&beeper);
+            helper_stop(&beeper);
+        on = read_switch(L"osd", &osd_on);
+        if (on && cfg.usage_enabled)
+            helper_tick(&osd, L"osd-usage", osd_options);
+        else
+            helper_stop(&osd);
     }
     if (r != WAIT_OBJECT_0)
         err = GetLastError();
 
-    beeper_stop(&beeper);
+    helper_stop(&beeper);
+    helper_stop(&osd);
     usage_stop();
     CloseHandle(timer);
     log_msg(L"服務停止，共 %I64u 次 heartbeat，結束代碼 %lu", count, err);
@@ -215,7 +232,7 @@ int console_main(DWORD seconds)
         if (WaitForMultipleObjects(2, waits, FALSE, wait) != WAIT_OBJECT_0 + 1)
             break;
         log_msg(L"heartbeat #%I64u", ++count);
-        if (beep_is_enabled())
+        if (switch_is_on(L"beep"))
             SetEvent(bt.beat);
         if (bt.cfg.usage_enabled && count > 1) { /* 第一次還沒有取樣結果 */
             Usage u;

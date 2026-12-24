@@ -54,6 +54,9 @@ typedef struct {
     BOOL        cpu_ok;
     double      cpu;
     wchar_t     cpu_name[USAGE_NAME_LEN];
+    BOOL        ram_ok;
+    double      ram;
+    ULONGLONG   ram_used_mb, ram_total_mb;
     BOOL        devices_ok;
     int         count;
     UsageDevice devices[USAGE_MAX_DEVICES];
@@ -64,6 +67,7 @@ void usage_stop(void);
 void usage_latest(Usage *u);
 void usage_print(const Usage *u);
 const wchar_t *device_kind_name(DeviceKind kind);
+void usage_ram_text(const Usage *u, wchar_t *buf, size_t cch);  /* 已使用 / 總量 */
 int  usage_command(void);
 
 /* util.c
@@ -76,8 +80,9 @@ void log_msg(const wchar_t *fmt, ...);
 BOOL log_print_tail(DWORD lines);    /* 沒有 log 時傳回 FALSE */
 BOOL get_exe_path(wchar_t *buf, DWORD cch);
 void load_config(Config *cfg);
-BOOL beep_is_enabled(void);      /* 每次都重新讀取設定檔 */
-BOOL beep_set_enabled(BOOL on);
+/* 設定檔中 [beep] 與 [osd] 的 enabled，每次都重新讀取 */
+BOOL switch_is_on(const wchar_t *section);
+BOOL switch_set(const wchar_t *section, BOOL on);
 BOOL prepare_data_dir(void);
 BOOL data_path(wchar_t *buf, size_t cch, const wchar_t *file);
 BOOL write_heartbeat(ULONGLONG count, const Usage *u); /* u 可為 NULL */
@@ -103,21 +108,31 @@ void tone_destroy(Tone *t);
 /* session.c */
 BOOL spawn_as_user(HANDLE token, const wchar_t *args, HANDLE *process);
 
-/* osd.c */
-void osd_show(DWORD session);
-int  osd_main(void);
-
-/* beeper.c */
 typedef struct {
+    const wchar_t *label;   /* log 中的名稱 */
     HANDLE    process;
     HANDLE    beat;         /* auto-reset event，每次 heartbeat 觸發一次 */
     DWORD     session;
     ULONGLONG retry_at;     /* 在這個時間點之前不重新啟動 */
     DWORD     last_error;   /* 避免重複記錄同一個錯誤 */
-} Beeper;
+} Helper;
 
-void beeper_tick(Beeper *b, const Config *cfg);
-void beeper_stop(Beeper *b);
+/* 以 "<mode> <event 名稱> <options>" 執行 */
+void helper_tick(Helper *h, const wchar_t *mode, const wchar_t *options);
+void helper_stop(Helper *h);
+
+/* OSD 視窗：不搶焦點、滑鼠可以穿透、不出現在工作列 */
+#define OSD_EX_STYLE (WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | \
+                      WS_EX_LAYERED | WS_EX_TRANSPARENT)
+
+/* osd_unlock.c */
+void osd_unlock_show(DWORD session);
+int  osd_unlock_main(void);
+
+/* osd_usage.c */
+int  osd_usage_main(int argc, wchar_t **argv);
+
+/* beeper.c */
 void beep_loop(HANDLE beat, HANDLE stop, DWORD freq, DWORD ms, DWORD timeout_ms);
 int  beeper_main(int argc, wchar_t **argv);
 

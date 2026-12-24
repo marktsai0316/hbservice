@@ -62,8 +62,9 @@ $(SBOM): $(EXE) tools/sbom.sh
 	$(SBOM_SH) $(EXE) $(MAP) '$(VERSION)' '$(CROSS)' full > $@.tmp
 	mv $@.tmp $@
 
-$(BUILD)/hbservice.ini: hbservice.ini | $(BUILD)
-	cp $< $@
+# 已經存在就不覆蓋，裡面可能有使用者的設定
+$(BUILD)/hbservice.ini: | $(BUILD)
+	cp hbservice.ini $@
 
 $(BUILD):
 	mkdir -p $@
