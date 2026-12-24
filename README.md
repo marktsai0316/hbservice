@@ -125,6 +125,35 @@ claude mcp add hbservice -- "C:\Program Files\hbservice\hbservice.exe" mcp
 - 要求依序處理。等待 UAC 時，後面的要求要等它結束；超過 200 秒會回報逾時。
 - AI 工具連線期間會鎖住 exe。更新程式前，除了停止服務，也要先中斷 MCP 連線。
 
+### 用 Claude Desktop 測試
+
+先確認 server 本身正常。以下指令應輸出一行 JSON，內含使用率和 `"isError":false`，不需要安裝服務：
+
+```powershell
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"usage"}}' | .\hbservice.exe mcp
+```
+
+再依使用的位置加入設定，內容同上面的 JSON。一般聊天和 Code 分頁的設定是分開的：
+
+| 位置 | 設定檔 | 套用方式 |
+|---|---|---|
+| 一般聊天 | 「設定 → 開發者 → 編輯設定」開啟的 `claude_desktop_config.json`；已有內容時，只合併 `mcpServers` 這一段 | 從系統匣完全結束 Claude Desktop，再重新開啟 |
+| Code 分頁 | 專案資料夾的 `.mcp.json` | 開新的 session，並同意使用這個 server |
+
+最後在對話中依序測試。啟動和停止需要先[安裝服務](#安裝)：
+
+| 輸入 | UAC | 預期結果 |
+|---|---|---|
+| 用 hbservice 查目前的 CPU 使用率 | 不會出現 | 顯示使用率 |
+| 用 hbservice 顯示最近 5 筆 log | 不會出現 | 顯示 5 筆紀錄 |
+| 用 hbservice 啟動服務 | 按「是」 | 狀態為執行中，並聽到 beep |
+| 用 hbservice 停止服務 | 按「否」 | 回報已取消、沒有自動重試，服務仍在執行 |
+| 用 hbservice 停止服務 | 按「是」 | 狀態為已停止 |
+
+請確認 Claude 呼叫的是 hbservice 的 MCP 工具，而不是自己在命令列執行 `hbservice.exe`。
+如果看不到工具，請檢查 JSON 中的路徑是否正確，並使用雙反斜線 `\\`。
+
 ## 設定
 
 設定檔 `hbservice.ini` 與 exe 放在同一個資料夾。除了 `[beep]` 和 `[osd]` 的 `enabled` 會立即生效，

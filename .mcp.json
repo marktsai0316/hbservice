@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "hbservice": {
+      "command": "C:\\Projects\\hbservice\\build\\hbservice.exe",
+      "args": ["mcp"]
+    }
+  }
+}
