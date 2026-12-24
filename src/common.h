@@ -1,0 +1,116 @@
+#ifndef HB_COMMON_H
+#define HB_COMMON_H
+
+#ifndef UNICODE
+#define UNICODE
+#endif
+#ifndef _UNICODE
+#define _UNICODE
+#endif
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0A00 /* Windows 10 / Server 2016 */
+#endif
+#include <windows.h>
+
+#define SERVICE_NAME    L"hbservice"
+#define SERVICE_DISPLAY L"Heartbeat Beep Service"
+#define SERVICE_DESC    L"每秒產生一次 heartbeat，並在本機登入者的桌面發出 beep 聲。"
+
+/* 程式結束代碼 */
+enum {
+    EXIT_OK = 0,
+    EXIT_FAILED = 1,
+    EXIT_USAGE = 2,
+    EXIT_NOT_RUNNING = 3,   /* status：服務未執行或未安裝 */
+    EXIT_NEED_ADMIN = 5     /* 權限不足，或使用者取消 UAC */
+};
+
+#define PATH_LEN 1024
+
+typedef struct {
+    DWORD interval_ms;
+    DWORD beep_freq;
+    DWORD beep_ms;
+    BOOL  usage_enabled;
+} Config;
+
+/* usage.c */
+#define USAGE_MAX_DEVICES 8
+#define USAGE_NAME_LEN    128
+
+typedef enum { DEVICE_IGPU, DEVICE_DGPU, DEVICE_NPU } DeviceKind;
+
+typedef struct {
+    DeviceKind kind;
+    BOOL       ok;          /* FALSE 代表沒有計數器資料 */
+    double     percent;
+    wchar_t    name[USAGE_NAME_LEN];
+} UsageDevice;
+
+typedef struct {
+    BOOL        cpu_ok;
+    double      cpu;
+    wchar_t     cpu_name[USAGE_NAME_LEN];
+    BOOL        devices_ok;
+    int         count;
+    UsageDevice devices[USAGE_MAX_DEVICES];
+} Usage;
+
+void usage_start(void);
+void usage_stop(void);
+void usage_latest(Usage *u);
+void usage_print(const Usage *u);
+const wchar_t *device_kind_name(DeviceKind kind);
+int  usage_command(void);
+
+/* util.c
+ * 注意：格式字串中的寬字串一律用 %ls，各種 C runtime 的解讀才會一致。 */
+void out(const wchar_t *fmt, ...);
+void out_error(const wchar_t *what, DWORD err);
+void log_to_console(BOOL enable);
+void log_msg(const wchar_t *fmt, ...);
+BOOL get_exe_path(wchar_t *buf, DWORD cch);
+void load_config(Config *cfg);
+BOOL beep_is_enabled(void);      /* 每次都重新讀取設定檔 */
+BOOL beep_set_enabled(BOOL on);
+BOOL prepare_data_dir(void);
+BOOL data_path(wchar_t *buf, size_t cch, const wchar_t *file);
+BOOL write_heartbeat(ULONGLONG count, const Usage *u); /* u 可為 NULL */
+BOOL read_heartbeat(ULONGLONG *unix_time, ULONGLONG *count);
+ULONGLONG unix_now(void);
+
+/* tone.c */
+typedef struct Tone Tone;
+Tone *tone_create(DWORD freq, DWORD ms);
+HANDLE tone_ready_event(Tone *t);
+void tone_pump(Tone *t);
+void tone_beat(Tone *t);
+void tone_destroy(Tone *t);
+
+/* beeper.c */
+typedef struct {
+    HANDLE    process;
+    HANDLE    beat;         /* auto-reset event，每次 heartbeat 觸發一次 */
+    DWORD     session;
+    ULONGLONG retry_at;     /* 在這個時間點之前不重新啟動 */
+    DWORD     last_error;   /* 避免重複記錄同一個錯誤 */
+} Beeper;
+
+void beeper_tick(Beeper *b, const Config *cfg);
+void beeper_stop(Beeper *b);
+void beep_loop(HANDLE beat, HANDLE stop, DWORD freq, DWORD ms, DWORD timeout_ms);
+int  beeper_main(int argc, wchar_t **argv);
+
+/* service.c */
+int service_main_entry(void);
+int console_main(DWORD seconds);
+
+/* scm.c */
+int scm_install(void);
+int scm_uninstall(void);
+int scm_start(void);
+int scm_stop(void);
+int scm_restart(void);
+int scm_status(void);
+
+#endif
