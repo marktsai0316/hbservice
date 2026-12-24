@@ -1,4 +1,4 @@
-# hbservice
+# hbservice with MCP 
 
 用 C 寫的 Windows Service：每秒產生一次 heartbeat，記錄 CPU、記憶體、iGPU、dGPU、NPU 使用率，
 並在本機登入者的桌面發出 beep 聲。螢幕右上角會持續顯示使用率；
