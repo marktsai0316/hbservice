@@ -154,6 +154,56 @@ claude mcp add hbservice -- "C:\Program Files\hbservice\hbservice.exe" mcp
 請確認 Claude 呼叫的是 hbservice 的 MCP 工具，而不是自己在命令列執行 `hbservice.exe`。
 如果看不到工具，請檢查 JSON 中的路徑是否正確，並使用雙反斜線 `\\`。
 
+### 在 ChatGPT 桌面版使用
+
+ChatGPT 桌面版與 Codex CLI、IDE 擴充功能共用設定檔 `%USERPROFILE%\.codex\config.toml`，格式是 TOML，不是上面的 JSON。
+在檔案最後加入以下內容，再完全結束並重新開啟 ChatGPT：
+
+```toml
+[mcp_servers.hbservice]
+command = 'C:\Program Files\hbservice\hbservice.exe'
+args = ["mcp"]
+tool_timeout_sec = 210
+```
+
+- 路徑要用單引號。雙引號中的反斜線會被當成跳脫字元，造成設定檔無法讀取。
+- `tool_timeout_sec` 預設為 60 秒，比等待 UAC 的上限 200 秒短，所以要調高。
+- 也可以從「Settings → MCP servers → Add server」加入，類型選 STDIO。
+- 在輸入框輸入 `/mcp`，可以確認是否已連線。
+- 網頁版 ChatGPT 不會讀取這份設定。
+
+詳細設定請見 [OpenAI 的 MCP 文件](https://developers.openai.com/codex/mcp)。
+
+### 遠端使用
+
+hbservice 沒有網路端點，不能直接從其他裝置連線。請依情境選擇：
+
+| 情境 | 做法 |
+|---|---|
+| 從手機或其他電腦操作這台電腦上的 Claude Code | Remote Control（建議） |
+| 其他電腦上的 AI 工具要使用 | 透過 SSH 執行 |
+| claude.ai 的一般聊天要使用 | 目前不支援。自訂 connector 需要公開的 HTTPS 網址，必須另外架設轉接程式和身分驗證 |
+
+**Remote Control**：在已設定 hbservice 的專案資料夾執行以下指令，再從 claude.ai/code 或手機 App 連線。電腦要保持開機，指令也要持續執行。
+
+```powershell
+claude remote-control
+```
+
+UAC 視窗會顯示在這台電腦的螢幕上，不在電腦前就無法確認 `start`、`stop`、`restart`。查詢類的工具不受影響。
+
+**SSH**：這台電腦要先啟用 OpenSSH Server，並設定金鑰登入。然後在另一台電腦執行（換成實際的帳號、主機和路徑）：
+
+```powershell
+claude mcp add hbservice -- ssh user@host "C:\hbservice\hbservice.exe" mcp
+```
+
+- exe 請放在不含空格的路徑，否則遠端會把路徑拆開。
+- 建議使用一般使用者帳號，並且只做查詢。以系統管理員帳號登入時，SSH 通常已有完整的管理員權限，
+  `start`、`stop`、`restart` 可能不會再顯示 UAC 視窗，而是直接執行。
+
+不要把 hbservice 轉接到沒有身分驗證的公開網址，否則知道網址的人都能讀取 log，也能呼叫控制服務的工具。
+
 ## 設定
 
 設定檔 `hbservice.ini` 與 exe 放在同一個資料夾。除了 `[beep]` 和 `[osd]` 的 `enabled` 會立即生效，
