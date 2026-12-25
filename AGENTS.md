@@ -1,4 +1,4 @@
-# AGENTS.md
+# AI 開發說明（AGENTS.md）
 
 給 AI 程式開發工具的專案說明。使用方式、指令和設定請看 [README.md](README.md)，這裡只寫修改程式時需要知道的事。
 
@@ -79,7 +79,7 @@ service（Session 0）
 
 ## 撰寫慣例
 
-- 註解、訊息和文件使用繁體中文；`hbservice.ini` 和 commit 訊息使用英文。
+- 回覆使用者、註解、訊息和文件使用繁體中文；`hbservice.ini` 和 commit 訊息使用英文。
 - 註解說明原因，不重複程式碼的內容。
 - 檔案使用 UTF-8（無 BOM）和 LF。
 - 新增或修改指令時，同步更新 `main.c` 的說明文字和 `README.md`；適合 AI 使用的，也考慮加到 `mcp.c` 的 `TOOLS`。
