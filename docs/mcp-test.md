@@ -1,8 +1,10 @@
-# 用 Claude 測試 hbservice MCP
+# hbservice MCP 測試紀錄
 
 設定方式請見 [README 的 MCP server 章節](../README.md#mcp-server)。
 
-## 準備
+## 用 Claude 測試
+
+### 準備
 
 1. 在專案資料夾開新的 Claude Code session，並同意使用 `.mcp.json` 中的 hbservice。
 2. 查詢類的工具可以直接測試。測試服務控制、beep 和 OSD 前，要先安裝服務，並在 UAC 視窗按「是」：
@@ -16,12 +18,12 @@
 輸入時請寫明「用 hbservice MCP」，並確認對話中呼叫的工具名稱是 `mcp__hbservice__status` 這種格式。
 如果 Claude 是用 Bash 或 PowerShell 執行 `hbservice.exe`，就不算測到 MCP。
 
-## 測試步驟與結果
+### 測試步驟與結果
 
 測試日期：2026-12-25，版本 1.5.0，使用 Claude 桌面版的 Code 分頁。
 查詢工具在安裝服務前測試，控制工具在安裝後測試。
 
-### 查詢（不需要 UAC）
+#### 查詢（不需要 UAC）
 
 | 輸入 | 工具 | 預期結果 | 實測 |
 |---|---|---|---|
@@ -32,7 +34,7 @@
 
 服務未安裝時，`status` 只測到「尚未安裝」的情況，`heartbeat` 顯示的是服務停止前的最後一筆紀錄。
 
-### 控制（需要先安裝服務）
+#### 控制（需要先安裝服務）
 
 請依序測試：
 
@@ -53,6 +55,18 @@
 ```
 
 設定檔不可寫入時（例如安裝在 `C:\Program Files`），`set_beep` 和 `set_osd` 也會顯示 UAC 視窗。
+
+## 用 ChatGPT 桌面版測試
+
+測試日期：2026-12-25，hbservice 1.5.0，ChatGPT 桌面版 26.1215.5372.0（Windows）。
+設定方式請見 [README](../README.md#在-chatgpt-桌面版使用)。
+
+| 步驟 | 預期結果 | 實測 |
+|---|---|---|
+| 在 `config.toml` 加入 hbservice，用 ChatGPT 內附的 `codex.exe mcp get hbservice` 檢查 | 顯示 `enabled: true` 和正確的路徑 | 通過 |
+| 重新啟動 ChatGPT，在對話中使用 hbservice MCP | 可以連線並取得結果 | 通過：由使用者測試並回報成功 |
+
+沒有逐項記錄在 ChatGPT 中測試了哪些工具。
 
 ## 測試後
 
